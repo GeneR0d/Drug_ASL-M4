@@ -1,0 +1,181 @@
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7796S.h>
+#include <XPT2046_Touchscreen.h>
+#include <Servo.h>
+#include <SPI.h>
+
+// ===== TFT & TOUCH =====
+#define TFT_CS   10
+#define TFT_DC   8
+#define TFT_RST  9
+#define TOUCH_CS 6
+#define TOUCH_IRQ 2
+
+Adafruit_ST7796S tft = Adafruit_ST7796S(TFT_CS, TFT_DC, TFT_RST);
+XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
+
+// ===== SERVOS =====
+#define SERVO_A 3
+#define SERVO_B 4
+#define SERVO_C 5
+
+Servo servoA, servoB, servoC;
+
+// ===== ULTRASONIC SENSORS =====
+#define TRIG_A 22
+#define ECHO_A 23
+#define TRIG_B 24
+#define ECHO_B 25
+#define TRIG_C 26
+#define ECHO_C 27
+
+// ===== BUTTON UI =====
+#define BTN_W 140
+#define BTN_H 60
+#define BTN_Y 80
+#define GAP 20
+
+int btnAX = 40;
+int btnBX = 180 + GAP;
+int btnCX = 320 + GAP;
+
+// ===== FUNCTIONS =====
+
+void drawButton(int x, int y, int w, int h, const char* label, uint16_t color) {
+  tft.fillRoundRect(x, y, w, h, 10, color);
+  tft.drawRoundRect(x, y, w, h, 10, ST77XX_WHITE);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(2);
+  int16_t x1, y1;
+  uint16_t wText, hText;
+  tft.getTextBounds(label, 0, 0, &x1, &y1, &wText, &hText);
+  tft.setCursor(x + (w - wText) / 2, y + (h - hText) / 2);
+  tft.print(label);
+}
+
+void updateStatus(const char* msg) {
+  tft.fillRect(40, 250, 400, 50, ST77XX_BLACK);
+  tft.drawRect(40, 250, 400, 50, ST77XX_WHITE);
+  tft.setTextColor(ST77XX_GREEN);
+  tft.setTextSize(2);
+  tft.setCursor(60, 265);
+  tft.print("Status: ");
+  tft.print(msg);
+}
+
+float getDistance(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+
+  long duration = pulseIn(echoPin, HIGH, 30000); // timeout 30ms
+  float distance = duration * 0.034 / 2; // cm
+  return distance;
+}
+
+void rotateServo(Servo &servo, const char* msg) {
+  updateStatus(msg);
+  for (int i = 0; i < 90; i += 5) {
+    servo.write(i);
+    delay(20);
+  }
+  delay(500);
+  for (int i = 90; i > 0; i -= 5) {
+    servo.write(i);
+    delay(20);
+  }
+  updateStatus("Ready");
+}
+
+void drawSensorStatus(float dA, float dB, float dC) {
+  tft.fillRect(40, 180, 400, 50, ST77XX_BLACK);
+  tft.setTextSize(2);
+
+  tft.setCursor(60, 190);
+  tft.setTextColor(dA < 5 ? ST77XX_RED : ST77XX_GREEN);
+  tft.print("A:");
+  tft.print(dA < 5 ? " Empty  " : " OK  ");
+
+  tft.setCursor(180, 190);
+  tft.setTextColor(dB < 5 ? ST77XX_RED : ST77XX_GREEN);
+  tft.print("B:");
+  tft.print(dB < 5 ? " Empty  " : " OK  ");
+
+  tft.setCursor(300, 190);
+  tft.setTextColor(dC < 5 ? ST77XX_RED : ST77XX_GREEN);
+  tft.print("C:");
+  tft.print(dC < 5 ? " Empty" : " OK");
+}
+
+// ===== SETUP =====
+void setup() {
+  Serial.begin(9600);
+  tft.init();
+  ts.begin();
+  tft.setRotation(1);
+  ts.setRotation(1);
+
+  // Ultrasonic setup
+  pinMode(TRIG_A, OUTPUT);
+  pinMode(ECHO_A, INPUT);
+  pinMode(TRIG_B, OUTPUT);
+  pinMode(ECHO_B, INPUT);
+  pinMode(TRIG_C, OUTPUT);
+  pinMode(ECHO_C, INPUT);
+
+  // Servos
+  servoA.attach(SERVO_A);
+  servoB.attach(SERVO_B);
+  servoC.attach(SERVO_C);
+  servoA.write(0);
+  servoB.write(0);
+  servoC.write(0);
+
+  // UI
+  tft.fillScreen(ST77XX_BLACK);
+  tft.fillRect(0, 0, 480, 40, ST77XX_BLUE);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(2);
+  tft.setCursor(120, 10);
+  tft.print("Smart Drug Machine");
+
+  drawButton(btnAX, BTN_Y, BTN_W, BTN_H, "Drug A", ST77XX_GREEN);
+  drawButton(btnBX, BTN_Y, BTN_W, BTN_H, "Drug B", ST77XX_CYAN);
+  drawButton(btnCX, BTN_Y, BTN_W, BTN_H, "Drug C", ST77XX_YELLOW);
+  updateStatus("Ready");
+}
+
+// ===== MAIN LOOP =====
+void loop() {
+  float dA = getDistance(TRIG_A, ECHO_A);
+  float dB = getDistance(TRIG_B, ECHO_B);
+  float dC = getDistance(TRIG_C, ECHO_C);
+  drawSensorStatus(dA, dB, dC);
+
+  if (ts.touched()) {
+    TS_Point p = ts.getPoint();
+    int x = map(p.x, 200, 3800, 0, 480);
+    int y = map(p.y, 250, 3800, 0, 320);
+
+    Serial.print("Touch: "); Serial.print(x); Serial.print(", "); Serial.println(y);
+
+    if (x > btnAX && x < btnAX + BTN_W && y > BTN_Y && y < BTN_Y + BTN_H) {
+      if (dA < 5) updateStatus("Drug A Empty!");
+      else rotateServo(servoA, "Dispense Drug A");
+    }
+    else if (x > btnBX && x < btnBX + BTN_W && y > BTN_Y && y < BTN_Y + BTN_H) {
+      if (dB < 5) updateStatus("Drug B Empty!");
+      else rotateServo(servoB, "Dispense Drug B");
+    }
+    else if (x > btnCX && x < btnCX + BTN_W && y > BTN_Y && y < BTN_Y + BTN_H) {
+      if (dC < 5) updateStatus("Drug C Empty!");
+      else rotateServo(servoC, "Dispense Drug C");
+    }
+
+    delay(400);
+  }
+
+  delay(200); // Refresh sensor display
+}
